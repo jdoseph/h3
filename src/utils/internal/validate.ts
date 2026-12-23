@@ -100,14 +100,14 @@ export function validateHeaders(
 }
 
 // prettier-ignore
-const reqBodyKeys = /* @__PURE__ */ new Set(["body", "text", "formData", "arrayBuffer"]);
+const reqBodyKeys = /* @__PURE__ */ new Set(["body", "text", "formData", "arrayBuffer", "blob", "bytes"]);
 
 export function validatedRequest(
   req: ServerRequest,
   validate: { body?: StandardSchemaV1; onError?: OnValidateError },
 ): ServerRequest {
   return new Proxy(req, {
-    get(_target, prop: keyof ServerRequest) {
+    get(_target, prop: string | symbol) {
       if (prop === "json") {
         return function _validatedJson() {
           return req
@@ -138,12 +138,13 @@ export function validatedRequest(
               return result.value;
             });
         };
-      } else if (reqBodyKeys.has(prop)) {
+      } else if (typeof prop === "string" && reqBodyKeys.has(prop)) {
         throw new TypeError(
           `Cannot access .${prop} on request with JSON validation enabled. Use .json() instead.`,
         );
       }
-      return Reflect.get(req, prop);
+      const value = Reflect.get(req, prop);
+      return typeof value === "function" && prop !== "constructor" ? value.bind(req) : value;
     },
   });
 }

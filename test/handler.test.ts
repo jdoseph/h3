@@ -653,6 +653,57 @@ describe("handler.ts", () => {
         expect(querySpy).not.toHaveBeenCalled();
       });
     });
+
+    it("blocks non-JSON body accessors on validated requests", async () => {
+      const blocked = ["body", "text", "formData", "arrayBuffer", "blob", "bytes"] as const;
+      const handler = defineValidatedHandler({
+        validate: { body: z.object({ a: z.number() }) },
+        handler: (event) => {
+          for (const key of blocked) {
+            expect(() => event.req[key]).toThrow(
+              new TypeError(
+                `Cannot access .${key} on request with JSON validation enabled. Use .json() instead.`,
+              ),
+            );
+          }
+          return "ok";
+        },
+      });
+
+      const res = await handler.fetch(
+        toRequest("/", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: '{"a":1}',
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("ok");
+    });
+
+    it("binds non-blocked Request methods such as clone() on validated requests", async () => {
+      const handler = defineValidatedHandler({
+        validate: { body: z.object({ a: z.number() }) },
+        handler: async (event) => {
+          expect(event.req.constructor).toBe(Request);
+          const cloned = event.req.clone();
+          return {
+            raw: await cloned.text(),
+            body: await event.req.json(),
+          };
+        },
+      });
+
+      const res = await handler.fetch(
+        toRequest("/", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: '{"a":1}',
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ raw: '{"a":1}', body: { a: 1 } });
+    });
   });
 });
 
